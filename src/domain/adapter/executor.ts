@@ -128,7 +128,7 @@ ${originalMessage}`;
             const precision = this.exchange.market(exchangeSymbol).precision;
 
             const amountPrecisionStep = precision.amount ?? 0.001;
-            const amountPrecision =amountPrecisionStep < 1 ? Math.abs(Math.log10(amountPrecisionStep)) : 0;
+            const amountPrecision =amountPrecisionStep < 1 ? Math.abs(Math.log10(amountPrecisionStep)) : amountPrecisionStep;
 
             const roundedSize = Number(order.size.toPrecision(amountPrecision));
 
