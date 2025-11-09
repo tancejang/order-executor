@@ -1,0 +1,153 @@
+import { binanceusdm } from "ccxt";
+import { OrderExecutor } from "../../infrastructure/executor/executor.js";
+import { Order, OrderSide } from "../model/order.js";
+import { WhatsappClient } from "../../infrastructure/whatsapp/client.js";
+
+export class BinanceOrderExecutor implements OrderExecutor {
+    constructor(private readonly exchange: binanceusdm, private readonly whatsappClient: WhatsappClient) {}
+
+    async initialize(): Promise<void> {
+        await this.exchange.loadMarkets();
+    }
+
+    async prepareSymbol(symbol: string): Promise<boolean> {
+        try {
+            const exchangeSymbol = this.exchange.symbol(symbol);
+            const marginMode = process.env.DEFAULT_MARGIN_MODE ?? 'cross'
+            const leverage: number = (process.env.DEFAULT_LEVERAGE ?? "1") as unknown as number;
+
+            await this.exchange.setMarginMode(marginMode, exchangeSymbol);
+            await this.exchange.setLeverage(leverage, exchangeSymbol);
+            return true;
+        } catch (e) {
+            console.error(e);
+            return false;
+        }
+    }
+
+    getTpQtyRatio(length: number): number[] {
+        if (length == 1) {
+            return [1.0];
+        } else if (length == 2) {
+            return [0.5, 0.5];
+        } else if (length == 3) {
+            return [0.4, 0.3, 0.3];
+        } else if (length == 4) {
+            return [0.4, 0.3, 0.2, 0.1];
+        } else if (length == 5) {
+            return [0.3, 0.2, 0.2, 0.2, 0.1];
+        } else if (length == 6) {
+            return [0.2, 0.2, 0.2, 0.2, 0.1, 0.1];
+        } {
+            return [0.2, 0.2, 0.2, 0.1, 0.1, 0.1, 0.1];
+        }
+    }
+
+    getTpQty(length: number, size: number, precision: number): number[] {
+        const ratios = this.getTpQtyRatio(length);
+        const qty = [];
+        let acc = 0;
+
+        for(let i=0;i< ratios.length-1; i++) {
+            const finalQty = Number((Number(ratios[i]) * size).toPrecision(precision));
+            acc += finalQty;
+            qty.push(finalQty);
+        }
+        const remaining = size - acc;
+        qty.push(remaining);
+        return qty.map((q) => q);
+    }
+
+    async notify(entry: number, side: string, size: number, stopLoss: number, takeProfits: number[], takeProfitQtys: number[], originalMessage: string): Promise<void> {
+        const arrow = side.toLowerCase() === 'buy' ? '🟢' : '🔴';
+        const direction = side.toLowerCase() === 'buy' ? 'LONG' : 'SHORT';
+        
+        // combine TP lines
+        const tpLines = takeProfits.map((tp, i) => {
+            const qty = takeProfitQtys[i] ?? 0;
+            return `• TP${i + 1} → ${tp} (${qty})`;
+        }).join('\n');
+
+        // assemble final message
+        const messageToSendInWa =
+`📈 *NEW SIGNAL*
+Side: *${direction}* ${arrow}
+Entry: ${entry}
+Size: ${size}
+Stop Loss: ${stopLoss} ❌
+Take Profits:
+${tpLines}
+
+🧾 *Original Message:*
+${originalMessage}`;
+
+        await this.whatsappClient.sendMessage(messageToSendInWa);
+    }
+
+    async executeOrder(order: Order): Promise<void> {
+        try {
+            const exchangeSymbol = this.exchange.symbol(order.symbol);
+            const orderSide = order.side === OrderSide.Buy ? "buy" : "sell";
+            const oppSide = order.side === OrderSide.Buy ? "sell" : "buy";
+
+            const precision = this.exchange.market(exchangeSymbol).precision;
+
+            const amountPrecision = precision.amount ?? 2;
+
+            const roundedSize = Math.floor(order.size);
+
+            const tpQtys = this.getTpQty(order.takeProfits.length, roundedSize, amountPrecision);
+
+            console.log(`Order to execute : entry: ${order.price} side: ${orderSide} size: ${roundedSize} stopLoss: ${order.stopLoss} takeProfits: ${order.takeProfits}, tpQtys: ${tpQtys}`);
+            
+            const tpReqs = order.takeProfits.map((tp, i) => {
+                return this.exchange.createOrder(
+                    exchangeSymbol,
+                    'limit', 
+                    oppSide,
+                    tpQtys[i],
+                    tp,
+                    {
+                        workingType: 'MARK_PRICE',
+                        timeInForce: 'GTC'
+                    }
+                );
+            });
+
+            const reqs = [this.exchange.createOrder(
+                exchangeSymbol,
+                'limit',
+                orderSide,
+                roundedSize,
+                order.price,
+                { 
+                    workingType: 'MARK_PRICE',
+                    timeInForce: 'GTC',
+                }
+            ),
+            this.exchange.createOrder(
+                exchangeSymbol,
+                'market',
+                oppSide,
+                roundedSize,
+                undefined,
+                {
+                    stopPrice: order.stopLoss,          // trigger price
+                    reduceOnly: true,
+                    workingType: 'MARK_PRICE',  // safer for futures; or 'CONTRACT_PRICE'
+                    closePosition: false        // keep false since you're specifying qty
+                }
+            )
+            ];
+
+            const finalReqs = [...reqs, ...tpReqs];
+
+            await Promise.all(finalReqs);
+
+            await this.notify(order.price, orderSide, roundedSize, order.stopLoss, order.takeProfits, tpQtys, order.originalMessage);
+
+        } catch (e) {
+            console.error(e);
+        }
+    }
+}
