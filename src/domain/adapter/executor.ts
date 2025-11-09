@@ -94,7 +94,7 @@ ${originalMessage}`;
 
             const amountPrecision = precision.amount ?? 2;
 
-            const roundedSize = Math.floor(order.size);
+            const roundedSize = Number(order.size.toPrecision(amountPrecision));
 
             const tpQtys = this.getTpQty(order.takeProfits.length, roundedSize, amountPrecision);
 
