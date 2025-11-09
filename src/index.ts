@@ -30,7 +30,7 @@ async function main() {
         enableRateLimit: true,
     });
 
-    exchange.enableDemoTrading(true);
+    exchange.enableDemoTrading(process.env.BINANCE_TESTNET === 'true');
 
     const executor: OrderExecutor = new BinanceOrderExecutor(exchange, whatsAppClient);
 
