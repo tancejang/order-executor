@@ -7,4 +7,5 @@ export class Signal {
   takeprofits!: string[];
   confidence?: number;
   originalMessage!: string;
+  source!: string;
 }
