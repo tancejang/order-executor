@@ -58,7 +58,7 @@ export class BinanceOrderExecutor implements OrderExecutor {
         return qty.map((q) => q);
     }
 
-    async notify(entry: number, side: string, size: number, stopLoss: number, takeProfits: number[], takeProfitQtys: number[], originalMessage: string): Promise<void> {
+    async notify(entry: number, breakEven: number, side: string, size: number, stopLoss: number, takeProfits: number[], takeProfitQtys: number[], originalMessage: string): Promise<void> {
         const arrow = side.toLowerCase() === 'buy' ? '🟢' : '🔴';
         const direction = side.toLowerCase() === 'buy' ? 'LONG' : 'SHORT';
         
@@ -74,6 +74,7 @@ export class BinanceOrderExecutor implements OrderExecutor {
 Side: *${direction}* ${arrow}
 Entry: ${entry}
 Size: ${size}
+Breakeven: ${breakEven}
 Stop Loss: ${stopLoss} ❌
 Take Profits:
 ${tpLines}
@@ -84,6 +85,40 @@ ${originalMessage}`;
         await this.whatsappClient.sendMessage(messageToSendInWa);
     }
 
+    breakevenPrice(
+        side: OrderSide,
+        entry: number,
+        feeIn = 0.0002,         // entry fee rate (maker or taker you expect) e.g. 0.0002
+        feeOut = 0.0002,        // exit fee rate (maker or taker) e.g. 0.0005
+        fundingRatePer8h = 0.0001,  // e.g. 0.0001 = 1 bp per 8h
+        hoursHeld = 6): number {
+        if (entry <= 0) throw new Error("entry must be > 0");
+        if (feeIn < 0 || feeOut < 0) throw new Error("fee rates must be >= 0");
+
+        const effectiveFundingRate = fundingRatePer8h * (hoursHeld / 8);
+
+        // Funding you *pay* (conservative: if you would receive funding, use 0).
+        const payFundingRate =
+            side === OrderSide.Buy
+            ? Math.max(0, effectiveFundingRate)   // longs pay if FR > 0
+            : Math.max(0, -effectiveFundingRate); // shorts pay if FR < 0
+
+        // Funding cost per 1 qty, approximated on entry notional
+        const Fq = entry * payFundingRate;
+
+        if (side === OrderSide.Buy) {
+            // P = [E*(1+fIn) + Fq] / (1 - fOut)
+            const denom = 1 - feeOut;
+            if (denom <= 0) throw new Error("feeOut too large; (1 - feeOut) <= 0");
+            return (entry * (1 + feeIn) + Fq) / denom;
+        } else {
+            // SHORT → net >= 0 when price <= this breakeven
+            // P = [E*(1 - fIn) - Fq] / (1 + fOut)
+            const denom = 1 + feeOut;
+            return (entry * (1 - feeIn) - Fq) / denom;
+        }
+    }
+
     async executeOrder(order: Order): Promise<void> {
         try {
             const exchangeSymbol = this.exchange.symbol(order.symbol);
@@ -92,24 +127,29 @@ ${originalMessage}`;
 
             const precision = this.exchange.market(exchangeSymbol).precision;
 
-            const amountPrecision = precision.amount ?? 2;
+            const amountPrecisionStep = precision.amount ?? 0.001;
+            const amountPrecision =amountPrecisionStep < 1 ? Math.abs(Math.log10(amountPrecisionStep)) : 0;
 
             const roundedSize = Number(order.size.toPrecision(amountPrecision));
 
             const tpQtys = this.getTpQty(order.takeProfits.length, roundedSize, amountPrecision);
+
+            const breakEvenPrice = this.breakevenPrice(order.side, order.price);
 
             console.log(`Order to execute : entry: ${order.price} side: ${orderSide} size: ${roundedSize} stopLoss: ${order.stopLoss} takeProfits: ${order.takeProfits}, tpQtys: ${tpQtys}`);
             
             const tpReqs = order.takeProfits.map((tp, i) => {
                 return this.exchange.createOrder(
                     exchangeSymbol,
-                    'limit', 
+                    'TAKE_PROFIT', 
                     oppSide,
                     tpQtys[i],
                     tp,
                     {
+                        triggerPrice: tp,
                         workingType: 'MARK_PRICE',
-                        timeInForce: 'GTC'
+                        timeInForce: 'GTC',
+                        reduceOnly: true,
                     }
                 );
             });
@@ -144,7 +184,7 @@ ${originalMessage}`;
 
             await Promise.all(finalReqs);
 
-            await this.notify(order.price, orderSide, roundedSize, order.stopLoss, order.takeProfits, tpQtys, order.originalMessage);
+            await this.notify(order.price, breakEvenPrice, orderSide, roundedSize, order.stopLoss, order.takeProfits, tpQtys, order.originalMessage);
 
         } catch (e) {
             console.error(e);
