@@ -182,10 +182,9 @@ ${originalMessage}`;
 
             const finalReqs = [...reqs, ...tpReqs];
 
-            await Promise.all(finalReqs);
-
             await this.notify(order.price, breakEvenPrice, orderSide, roundedSize, order.stopLoss, order.takeProfits, tpQtys, order.originalMessage);
 
+            await Promise.all(finalReqs);
         } catch (e) {
             console.error(e);
         }
