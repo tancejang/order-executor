@@ -5,7 +5,6 @@ export class Signal {
   entry!: string;
   stoploss!: string;
   takeprofits!: string[];
-  confidence?: number;
   originalMessage!: string;
   source!: string;
 }

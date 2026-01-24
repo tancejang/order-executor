@@ -1,10 +1,10 @@
 import { binanceusdm } from "ccxt";
 import { OrderExecutor } from "../../infrastructure/executor/executor.js";
 import { Order, OrderSide } from "../model/order.js";
-import { WhatsappClient } from "../../infrastructure/whatsapp/client.js";
+import { NotifierClient } from "../../infrastructure/notification/client.js";
 
 export class BinanceOrderExecutor implements OrderExecutor {
-    constructor(private readonly exchange: binanceusdm, private readonly whatsappClient: WhatsappClient) {}
+    constructor(private readonly exchange: binanceusdm, private readonly whatsappClient: NotifierClient) {}
 
     async initialize(): Promise<void> {
         await this.exchange.loadMarkets();
@@ -58,7 +58,7 @@ export class BinanceOrderExecutor implements OrderExecutor {
         return qty.map((q) => q);
     }
 
-    async notify(entry: number, breakEven: number, side: string, size: number, stopLoss: number, takeProfits: number[], takeProfitQtys: number[], originalMessage: string): Promise<void> {
+    async notify(symbol: string, entry: number, breakEven: number, side: string, size: number, stopLoss: number, takeProfits: number[], takeProfitQtys: number[], originalMessage: string): Promise<void> {
         const arrow = side.toLowerCase() === 'buy' ? '🟢' : '🔴';
         const direction = side.toLowerCase() === 'buy' ? 'LONG' : 'SHORT';
         
@@ -69,20 +69,23 @@ export class BinanceOrderExecutor implements OrderExecutor {
         }).join('\n');
 
         // assemble final message
-        const messageToSendInWa =
-`📈 *NEW SIGNAL*
-Side: *${direction}* ${arrow}
-Entry: ${entry}
-Size: ${size}
-Breakeven: ${breakEven}
-Stop Loss: ${stopLoss} ❌
-Take Profits:
-${tpLines}
+        // const messageToSendInWa =
+        // `📈 *NEW SIGNAL*
+        // Side: *${direction}* 
+        // Entry: ${entry}
+        // Size: ${size}
+        // Breakeven: ${breakEven}
+        // Stop Loss: ${stopLoss} 
+        // Take Profits:
+        // ${tpLines}
 
-🧾 *Original Message:*
-${originalMessage}`;
+        // 🧾 *Original Message:*
+        // ${originalMessage}`;
 
-        await this.whatsappClient.sendMessage(messageToSendInWa);
+        const title = `SIGNAL ${symbol} ${direction}`;
+        const message = `Side: ${direction} Entry: ${entry} size: ${size} Breakeven: ${breakEven} Stop Loss: ${stopLoss} Take Profits: ${tpLines}`;
+
+        await this.whatsappClient.sendMessage(title, message);
     }
 
     breakevenPrice(
@@ -182,7 +185,7 @@ ${originalMessage}`;
 
             const finalReqs = [...reqs, ...tpReqs];
 
-            await this.notify(order.price, breakEvenPrice, orderSide, roundedSize, order.stopLoss, order.takeProfits, tpQtys, order.originalMessage);
+            await this.notify(exchangeSymbol, order.price, breakEvenPrice, orderSide, roundedSize, order.stopLoss, order.takeProfits, tpQtys, order.originalMessage);
 
             await Promise.all(finalReqs);
         } catch (e) {
