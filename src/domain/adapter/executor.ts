@@ -152,7 +152,6 @@ export class BinanceOrderExecutor implements OrderExecutor {
             const exchangeSymbol = this.exchange.symbol(order.symbol);
             const orderSide = order.side === OrderSide.Buy ? "buy" : "sell";
             const oppSide = order.side === OrderSide.Buy ? "sell" : "buy";
-            const exitReduceOnly = (process.env.EXIT_REDUCE_ONLY ?? "false").toLowerCase() === "true";
             const positionSide = this.isHedgeMode()
                 ? (order.side === OrderSide.Buy ? "LONG" : "SHORT")
                 : undefined;
@@ -206,7 +205,6 @@ export class BinanceOrderExecutor implements OrderExecutor {
                 undefined,
                 {
                     stopPrice: order.stopLoss,          // trigger price
-                    reduceOnly: exitReduceOnly,
                     workingType: 'MARK_PRICE',  // safer for futures; or 'CONTRACT_PRICE'
                     closePosition: false,       // keep false since you're specifying qty
                     ...(positionSide ? { positionSide } : {}),
