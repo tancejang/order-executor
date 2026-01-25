@@ -20,8 +20,19 @@ export class BinanceOrderExecutor implements OrderExecutor {
         try {
             await this.exchange.setPositionMode(this.isHedgeMode());
         } catch (e) {
+            if (this.isPositionModeNoopError(e)) {
+                return;
+            }
             console.warn("Failed to set position mode", e);
         }
+    }
+
+    private isPositionModeNoopError(error: unknown): boolean {
+        const err = error as { code?: number | string; message?: string };
+        if (err?.code === -4059 || err?.code === "-4059") {
+            return true;
+        }
+        return typeof err?.message === "string" && err.message.includes("No need to change position side");
     }
 
     async prepareSymbol(symbol: string): Promise<boolean> {
