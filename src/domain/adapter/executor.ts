@@ -8,6 +8,20 @@ export class BinanceOrderExecutor implements OrderExecutor {
 
     async initialize(): Promise<void> {
         await this.exchange.loadMarkets();
+        await this.configurePositionMode();
+    }
+
+    private isHedgeMode(): boolean {
+        const mode = (process.env.DEFAULT_POSITION_MODE ?? "hedge").toLowerCase();
+        return mode === "hedge" || mode === "hedged" || mode === "dual" || mode === "dualside" || mode === "dual_side";
+    }
+
+    private async configurePositionMode(): Promise<void> {
+        try {
+            await this.exchange.setPositionMode(this.isHedgeMode());
+        } catch (e) {
+            console.warn("Failed to set position mode", e);
+        }
     }
 
     async prepareSymbol(symbol: string): Promise<boolean> {
@@ -127,6 +141,10 @@ export class BinanceOrderExecutor implements OrderExecutor {
             const exchangeSymbol = this.exchange.symbol(order.symbol);
             const orderSide = order.side === OrderSide.Buy ? "buy" : "sell";
             const oppSide = order.side === OrderSide.Buy ? "sell" : "buy";
+            const exitReduceOnly = (process.env.EXIT_REDUCE_ONLY ?? "false").toLowerCase() === "true";
+            const positionSide = this.isHedgeMode()
+                ? (order.side === OrderSide.Buy ? "LONG" : "SHORT")
+                : undefined;
 
             const precision = this.exchange.market(exchangeSymbol).precision;
 
@@ -152,7 +170,8 @@ export class BinanceOrderExecutor implements OrderExecutor {
                         triggerPrice: tp,
                         workingType: 'MARK_PRICE',
                         timeInForce: 'GTC',
-                        reduceOnly: true,
+                        reduceOnly: exitReduceOnly,
+                        ...(positionSide ? { positionSide } : {}),
                     }
                 );
             });
@@ -166,6 +185,7 @@ export class BinanceOrderExecutor implements OrderExecutor {
                 { 
                     workingType: 'MARK_PRICE',
                     timeInForce: 'GTC',
+                    ...(positionSide ? { positionSide } : {}),
                 }
             ),
             this.exchange.createOrder(
@@ -176,9 +196,10 @@ export class BinanceOrderExecutor implements OrderExecutor {
                 undefined,
                 {
                     stopPrice: order.stopLoss,          // trigger price
-                    reduceOnly: true,
+                    reduceOnly: exitReduceOnly,
                     workingType: 'MARK_PRICE',  // safer for futures; or 'CONTRACT_PRICE'
-                    closePosition: false        // keep false since you're specifying qty
+                    closePosition: false,       // keep false since you're specifying qty
+                    ...(positionSide ? { positionSide } : {}),
                 }
             )
             ];

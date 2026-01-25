@@ -1,20 +1,46 @@
-import Decimal from "decimal.js";
+import { OrderSide } from "../model/order.js";
+import { Signal } from "../model/signal.js";
+import { OrderService } from "./order-service.js";
 
-test('test', () => {
-    const leverage = new Decimal(50.0);
-    const stoploss = new Decimal(0.0434);
-    const entry = new Decimal(0.04375);
-    const equity = new Decimal(100);
-    const risk_pct = new Decimal(0.05);
+test("generateFromSignal creates multiple orders from comma entries", () => {
+    const orderService = new OrderService();
+    const signal: Signal = {
+        type: "signal",
+        pair: "BTC/USDT",
+        side: "long",
+        entry: "100,110",
+        stoploss: "90",
+        takeprofits: ["120"],
+        originalMessage: "test",
+        source: "unit",
+    };
 
-    const risk = risk_pct.times(equity);
-    const diff = entry.minus(stoploss).abs();
-    
-    const qty = risk.times(leverage).div(diff.times(entry));
+    const orders = orderService.generateFromSignal(signal, "1000");
 
-    const notional = qty.times(entry);
+    expect(orders).toHaveLength(2);
+    expect(orders[0].price).toBe(100);
+    expect(orders[1].price).toBe(110);
+    expect(orders[0].side).toBe(OrderSide.Buy);
+});
 
-    const margin = notional.div(leverage);
+test("generateFromSignal prefers entries array when provided", () => {
+    const orderService = new OrderService();
+    const signal: Signal = {
+        type: "signal",
+        pair: "ETH/USDT",
+        side: "short",
+        entry: "200",
+        entries: ["210", "220"],
+        stoploss: "230",
+        takeprofits: ["190", "180"],
+        originalMessage: "test",
+        source: "unit",
+    };
 
-    console.log(qty, notional, margin);
+    const orders = orderService.generateFromSignal(signal, "1000");
+
+    expect(orders).toHaveLength(2);
+    expect(orders[0].price).toBe(210);
+    expect(orders[1].price).toBe(220);
+    expect(orders[0].side).toBe(OrderSide.Sell);
 });

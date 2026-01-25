@@ -3,6 +3,7 @@ export class Signal {
   pair!: string;
   side!: string;
   entry!: string;
+  entries?: string[];
   stoploss!: string;
   takeprofits!: string[];
   originalMessage!: string;
