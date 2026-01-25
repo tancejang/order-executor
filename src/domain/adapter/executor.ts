@@ -181,7 +181,6 @@ export class BinanceOrderExecutor implements OrderExecutor {
                         triggerPrice: tp,
                         workingType: 'MARK_PRICE',
                         timeInForce: 'GTC',
-                        reduceOnly: exitReduceOnly,
                         ...(positionSide ? { positionSide } : {}),
                     }
                 );

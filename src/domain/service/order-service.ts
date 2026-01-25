@@ -9,14 +9,6 @@ export class OrderService {
     constructor() {}
 
     private resolveEntries(signal: Signal): decimal.Decimal[] {
-        const explicitEntries = (signal.entries ?? [])
-            .map((entry) => entry.trim())
-            .filter((entry) => entry.length > 0);
-
-        if (explicitEntries.length > 0) {
-            return explicitEntries.map((entry) => new Decimal(entry));
-        }
-
         const rawEntry = signal.entry;
         if (!rawEntry) {
             throw new Error("signal.entry is required when signal.entries is empty");
