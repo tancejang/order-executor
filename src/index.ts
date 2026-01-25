@@ -8,12 +8,13 @@ import { BinanceOrderExecutor } from "./domain/adapter/executor.js";
 import { OrderExecutor } from "./infrastructure/executor/executor.js";
 import ccxt from "ccxt";
 import { WhatsappClient } from "./infrastructure/whatsapp/client.js";
+import { NotifierClient } from "./infrastructure/notification/client.js";
 
 async function main() {
     const subject = process.env.SUBJECT ?? 'signal.>';
     dotenv();
 
-    const whatsAppClient = new WhatsappClient();
+    const notifier = new NotifierClient();
 
     const signalEmitter = new EventEmitter();
 
@@ -32,7 +33,7 @@ async function main() {
 
     exchange.enableDemoTrading(process.env.BINANCE_TESTNET === 'true');
 
-    const executor: OrderExecutor = new BinanceOrderExecutor(exchange, whatsAppClient);
+    const executor: OrderExecutor = new BinanceOrderExecutor(exchange, notifier);
 
     await executor.initialize();
 

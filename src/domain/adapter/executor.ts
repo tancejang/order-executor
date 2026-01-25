@@ -4,7 +4,7 @@ import { Order, OrderSide } from "../model/order.js";
 import { NotifierClient } from "../../infrastructure/notification/client.js";
 
 export class BinanceOrderExecutor implements OrderExecutor {
-    constructor(private readonly exchange: binanceusdm, private readonly whatsappClient: NotifierClient) {}
+    constructor(private readonly exchange: binanceusdm, private readonly notifier: NotifierClient) {}
 
     async initialize(): Promise<void> {
         await this.exchange.loadMarkets();
@@ -99,7 +99,7 @@ export class BinanceOrderExecutor implements OrderExecutor {
         const title = `SIGNAL ${symbol} ${direction}`;
         const message = `Side: ${direction} Entry: ${entry} size: ${size} Breakeven: ${breakEven} Stop Loss: ${stopLoss} Take Profits: ${tpLines}`;
 
-        await this.whatsappClient.sendMessage(title, message);
+        await this.notifier.sendMessage(title, message);
     }
 
     breakevenPrice(
